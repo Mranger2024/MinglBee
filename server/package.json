@@ -1,0 +1,29 @@
+{
+  "name": "videomeet-subscription-server",
+  "version": "1.0.0",
+  "description": "Subscription management server for VideoMeet app",
+  "main": "subscription-server.js",
+  "scripts": {
+    "start": "node subscription-server.js",
+    "dev": "nodemon subscription-server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "subscription",
+    "payment",
+    "cashfree",
+    "video-chat"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cashfree-pg": "^4.3.10",
+    "cors": "^2.8.5",
+    "crypto": "^1.0.1",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}

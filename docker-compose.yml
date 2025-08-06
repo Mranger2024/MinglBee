@@ -1,0 +1,77 @@
+version: '3.8'
+
+services:
+  # Next.js frontend application
+  nextjs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_SOCKET_URL=https://socket.nextmeet.chat
+      - NEXT_PUBLIC_PAYMENT_API_URL=https://payments.nextmeet.chat
+    networks:
+      - videomeet-network
+
+  # Socket.IO server
+  socket-server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile.socket
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - NODE_ENV=production
+      - PORT=8000
+    networks:
+      - videomeet-network
+
+  # Subscription server
+  subscription-server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile.subscription
+    restart: always
+    ports:
+      - "8001:8001"
+    environment:
+      - NODE_ENV=production
+      - PORT=8001
+      - CASHFREE_CLIENT_ID=${CASHFREE_CLIENT_ID}
+      - CASHFREE_CLIENT_SECRET=${CASHFREE_CLIENT_SECRET}
+    networks:
+      - videomeet-network
+
+  # Nginx reverse proxy
+  nginx:
+    image: nginx:alpine
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx:/etc/nginx/conf.d
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    depends_on:
+      - nextjs
+      - socket-server
+      - subscription-server
+    networks:
+      - videomeet-network
+
+  # Certbot for SSL certificates
+  certbot:
+    image: certbot/certbot
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+
+networks:
+  videomeet-network:
+    driver: bridge

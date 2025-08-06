@@ -1,0 +1,517 @@
+// app/room/[roomId]/page.tsx
+"use client";
+
+import React, { useEffect, useCallback, useState } from "react";
+import ReactPlayer from "react-player";
+import peer from "@/service/peer";
+import { useSocket } from "@/context/SocketProvider";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { useRouter } from "next/navigation";
+import {
+    Video,
+    Phone,
+    PhoneOff,
+    Mic,
+    MicOff,
+    Video as VideoIcon,
+    VideoOff,
+    Users,
+    Monitor,
+    MonitorCheck,
+    Share2,
+    Copy,
+    LogOut
+} from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+
+// Add global styles for glassmorphism and gradient effects
+import "@/app/globals.css";
+
+interface UserJoinedData {
+    email: string;
+    id: string;
+}
+
+interface CallData {
+    from: string;
+    offer: RTCSessionDescriptionInit;
+}
+
+interface CallAcceptedData {
+    from: string;
+    ans: RTCSessionDescriptionInit;
+}
+
+interface NegoData {
+    from: string;
+    offer: RTCSessionDescriptionInit;
+}
+
+interface NegoFinalData {
+    ans: RTCSessionDescriptionInit;
+}
+
+interface RoomUser {
+    id: string;
+    email: string;
+}
+
+const RoomPage = () => {
+    const socket = useSocket();
+    const router = useRouter();
+    const roomId = typeof window !== 'undefined' ? window.location.pathname.split('/').pop() : '';
+    const [remoteSocketId, setRemoteSocketId] = useState<string | null>(null);
+    const [myStream, setMyStream] = useState<MediaStream>();
+    const [remoteStream, setRemoteStream] = useState<MediaStream>();
+    const [remoteStreams, setRemoteStreams] = useState<MediaStream[]>([]);
+    const [isAudioEnabled, setIsAudioEnabled] = useState(true);
+    const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+    const [isCallInitiator, setIsCallInitiator] = useState(false);
+    const [isScreenSharing, setIsScreenSharing] = useState(false);
+    const [roomUsers, setRoomUsers] = useState<RoomUser[]>([]);
+
+    // Handle user joining the room
+    const handleUserJoined = useCallback(({ email, id }: UserJoinedData) => {
+        console.log(`User joined: ${email} with ID: ${id}`);
+        setRemoteSocketId(id);
+    }, []);
+
+    // Handle joining the room
+    const handleJoinRoom = useCallback(async () => {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: true,
+                video: true
+            });
+            
+            setMyStream(stream);
+            
+            // Emit join-room event with roomId
+            socket.emit("join-room", { roomId });
+        } catch (error) {
+            console.error("Error accessing media devices:", error);
+        }
+    }, [roomId, socket]);
+
+    // Toggle audio on/off
+    const toggleAudio = useCallback(() => {
+        if (myStream) {
+            const audioTracks = myStream.getAudioTracks();
+            audioTracks.forEach(track => {
+                track.enabled = !track.enabled;
+            });
+            setIsAudioEnabled(prev => !prev);
+        }
+    }, [myStream]);
+
+    // Toggle video on/off
+    const toggleVideo = useCallback(() => {
+        if (myStream) {
+            const videoTracks = myStream.getVideoTracks();
+            videoTracks.forEach(track => {
+                track.enabled = !track.enabled;
+            });
+            setIsVideoEnabled(prev => !prev);
+        }
+    }, [myStream]);
+
+    // Toggle screen sharing
+    const toggleScreenShare = useCallback(async () => {
+        if (!myStream) return;
+
+        if (isScreenSharing) {
+            // Switch back to camera
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: true,
+                    video: true
+                });
+                
+                const videoTrack = stream.getVideoTracks()[0];
+                const sender = peer.peer?.getSenders().find(s => 
+                    s.track?.kind === videoTrack.kind
+                );
+                
+                if (sender) {
+                    sender.replaceTrack(videoTrack);
+                }
+                
+                // Replace current stream's video track
+                myStream.getVideoTracks().forEach(track => track.stop());
+                myStream.removeTrack(myStream.getVideoTracks()[0]);
+                myStream.addTrack(videoTrack);
+                
+                setIsScreenSharing(false);
+            } catch (error) {
+                console.error("Error switching to camera:", error);
+            }
+        } else {
+            // Switch to screen sharing
+            try {
+                const stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: true
+                });
+                
+                const screenTrack = stream.getVideoTracks()[0];
+                const sender = peer.peer?.getSenders().find(s => 
+                    s.track?.kind === screenTrack.kind
+                );
+                
+                if (sender) {
+                    sender.replaceTrack(screenTrack);
+                }
+                
+                // Replace current stream's video track
+                myStream.getVideoTracks().forEach(track => track.stop());
+                myStream.removeTrack(myStream.getVideoTracks()[0]);
+                myStream.addTrack(screenTrack);
+                
+                // Handle screen sharing ended by user
+                screenTrack.onended = async () => {
+                    try {
+                        const newStream = await navigator.mediaDevices.getUserMedia({
+                            video: true
+                        });
+                        
+                        const videoTrack = newStream.getVideoTracks()[0];
+                        const sender = peer.peer?.getSenders().find(s => 
+                            s.track?.kind === videoTrack.kind
+                        );
+                        
+                        if (sender) {
+                            sender.replaceTrack(videoTrack);
+                        }
+                        
+                        // Replace current stream's video track
+                        myStream.getVideoTracks().forEach(track => track.stop());
+                        myStream.removeTrack(myStream.getVideoTracks()[0]);
+                        myStream.addTrack(videoTrack);
+                        
+                        setIsScreenSharing(false);
+                    } catch (error) {
+                        console.error("Error switching back to camera:", error);
+                    }
+                };
+                
+                setIsScreenSharing(true);
+            } catch (error) {
+                console.error("Error accessing screen sharing:", error);
+            }
+        }
+    }, [myStream, isScreenSharing]);
+
+    // Handle calling a user
+    const handleCallUser = useCallback(async () => {
+        if (!remoteSocketId || !myStream) return;
+        
+        try {
+            const offer = await peer.getOffer();
+            socket.emit("start-call", { to: remoteSocketId, offer });
+            setIsCallInitiator(true);
+        } catch (error) {
+            console.error("Error starting call:", error);
+        }
+    }, [remoteSocketId, myStream, socket]);
+
+    // Handle incoming call
+    const handleIncommingCall = useCallback(async ({ from, offer }: CallData) => {
+        console.log(`Incoming call from: ${from}`);
+        setRemoteSocketId(from);
+        
+        try {
+            const stream = myStream || await navigator.mediaDevices.getUserMedia({
+                audio: true,
+                video: true
+            });
+            
+            if (!myStream) {
+                setMyStream(stream);
+            }
+            
+            const ans = await peer.getAnswer(offer);
+            socket.emit("answer", { to: from, ans });
+        } catch (error) {
+            console.error("Error handling incoming call:", error);
+        }
+    }, [myStream, socket]);
+
+    // Handle call accepted
+    const handleCallAccepted = useCallback(({ from, ans }: CallAcceptedData) => {
+        console.log(`Call accepted by: ${from}`);
+        peer.setLocalDescription(ans);
+    }, []);
+
+    // Handle negotiation needed
+    const handleNegoNeeded = useCallback(async () => {
+        if (!remoteSocketId) return;
+        
+        try {
+            const offer = await peer.getOffer();
+            socket.emit("peer-nego-needed", { to: remoteSocketId, offer });
+        } catch (error) {
+            console.error("Error during negotiation:", error);
+        }
+    }, [remoteSocketId, socket]);
+
+    // Handle incoming negotiation
+    const handleNegoNeedIncomming = useCallback(async ({ from, offer }: NegoData) => {
+        try {
+            const ans = await peer.getAnswer(offer);
+            socket.emit("peer-nego-final", { to: from, ans });
+        } catch (error) {
+            console.error("Error handling incoming negotiation:", error);
+        }
+    }, [socket]);
+
+    // Handle final negotiation
+    const handleNegoNeedFinal = useCallback(({ ans }: NegoFinalData) => {
+        peer.setLocalDescription(ans);
+    }, []);
+
+    // Set up peer connection event listeners
+    useEffect(() => {
+        peer.peer?.addEventListener("track", async (ev) => {
+            const remoteStream = ev.streams[0];
+            console.log("Remote stream received:", remoteStream);
+            setRemoteStream(remoteStream);
+            setRemoteStreams(prev => [...prev, remoteStream]);
+        });
+        
+        peer.peer?.addEventListener("negotiationneeded", handleNegoNeeded);
+        
+        return () => {
+            peer.peer?.removeEventListener("negotiationneeded", handleNegoNeeded);
+        };
+    }, [handleNegoNeeded]);
+
+    // Handle leaving the room
+    const handleLeaveRoom = useCallback(() => {
+        if (myStream) {
+            myStream.getTracks().forEach(track => track.stop());
+        }
+        if (remoteStream) {
+            remoteStream.getTracks().forEach(track => track.stop());
+        }
+        peer.resetConnection();
+        setRemoteSocketId(null);
+        setIsCallInitiator(false);
+        router.push('/');
+    }, [myStream, remoteStream, router]);
+    
+    // Set up socket event listeners
+    useEffect(() => {
+        socket.on("user-joined", handleUserJoined);
+        socket.on("start-call", handleIncommingCall);
+        socket.on("answer", handleCallAccepted);
+        socket.on("peer-nego-needed", handleNegoNeedIncomming);
+        socket.on("peer-nego-final", handleNegoNeedFinal);
+        
+        return () => {
+            socket.off("user-joined", handleUserJoined);
+            socket.off("start-call", handleIncommingCall);
+            socket.off("answer", handleCallAccepted);
+            socket.off("peer-nego-needed", handleNegoNeedIncomming);
+            socket.off("peer-nego-final", handleNegoNeedFinal);
+        };
+    }, [
+        socket,
+        handleUserJoined,
+        handleIncommingCall,
+        handleCallAccepted,
+        handleNegoNeedIncomming,
+        handleNegoNeedFinal,
+    ]);
+    
+    // Cleanup on component unmount
+    useEffect(() => {
+        return () => {
+            if (myStream) {
+                myStream.getTracks().forEach(track => track.stop());
+            }
+            if (remoteStream) {
+                remoteStream.getTracks().forEach(track => track.stop());
+            }
+            if (peer.peer) {
+                peer.peer.close();
+            }
+        };
+    }, [myStream, remoteStream]);
+    
+    return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 text-white">
+            <div className="container mx-auto px-4 py-8">
+                <div className="flex justify-between items-center mb-6">
+                    <div className="flex items-center">
+                        <div className="h-10 w-10 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg mr-3">
+                            <Video className="h-5 w-5 text-white" />
+                        </div>
+                        <h1 className="text-2xl font-bold bg-gradient-to-r from-indigo-400 to-purple-500 bg-clip-text text-transparent">
+                            Room: {roomId}
+                        </h1>
+                    </div>
+                    <Button 
+                        variant="outline" 
+                        onClick={() => router.push('/')}
+                        className="flex items-center bg-white/10 backdrop-blur-sm hover:bg-white/20 transition-all duration-300 border-white/20"
+                    >
+                        <LogOut className="mr-2 h-4 w-4" />
+                        Back to Home
+                    </Button>
+                </div>
+                
+                {!remoteSocketId && (
+                    <Alert className="bg-white/10 backdrop-blur-sm border-white/20 mb-6">
+                        <AlertDescription className="flex items-center">
+                            <Copy className="h-4 w-4 mr-2 text-indigo-400" />
+                            Share this room link with others to start a video chat: 
+                            <span className="font-medium ml-1 text-purple-300">
+                                {typeof window !== 'undefined' ? window.location.href : ''}
+                            </span>
+                        </AlertDescription>
+                    </Alert>
+                )}
+                
+                {!myStream ? (
+                    <div className="flex flex-col items-center justify-center py-12">
+                        <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-8 shadow-xl max-w-md w-full text-center">
+                            <div className="h-16 w-16 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg mx-auto mb-6">
+                                <Video className="h-8 w-8 text-white" />
+                            </div>
+                            <h2 className="text-2xl font-semibold mb-3">Join Video Conference</h2>
+                            <p className="text-white/70 mb-8">Click the button below to join the video conference</p>
+                            <Button 
+                                onClick={handleJoinRoom}
+                                className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:shadow-lg transition-all duration-300 py-6 px-8 rounded-xl w-full"
+                            >
+                                <Video className="mr-2 h-5 w-5" />
+                                Join Conference
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-20">
+                        <Card className="bg-white/10 backdrop-blur-md border-white/20 shadow-xl overflow-hidden">
+                            <CardHeader className="bg-gradient-to-r from-indigo-500/10 to-purple-600/10 backdrop-blur-md">
+                                <CardTitle className="text-lg flex items-center">
+                                    <VideoIcon className="h-4 w-4 mr-2 text-indigo-400" />
+                                    Your Video
+                                    <Badge className="ml-2 bg-indigo-500/20 text-indigo-300 border-indigo-400/20">
+                                        {isAudioEnabled ? "Mic On" : "Mic Off"}
+                                    </Badge>
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="p-2">
+                                <div className="relative rounded-lg overflow-hidden bg-black/80">
+                                    <ReactPlayer
+                                        playing
+                                        muted
+                                        height="300px"
+                                        width="100%"
+                                        url={myStream}
+                                        className="aspect-video"
+                                    />
+                                    <div className="absolute bottom-2 left-2 bg-black/50 backdrop-blur-sm text-white text-xs py-1 px-2 rounded-md">
+                                        You {isScreenSharing && "· Screen Sharing"}
+                                    </div>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {remoteStreams.map((stream, index) => (
+                            <Card key={index} className="bg-white/10 backdrop-blur-md border-white/20 shadow-xl overflow-hidden">
+                                <CardHeader className="bg-gradient-to-r from-purple-600/10 to-indigo-500/10 backdrop-blur-md">
+                                    <CardTitle className="text-lg flex items-center">
+                                        <Users className="h-4 w-4 mr-2 text-purple-400" />
+                                        Remote Video {index + 1}
+                                    </CardTitle>
+                                </CardHeader>
+                                <CardContent className="p-2">
+                                    <div className="relative rounded-lg overflow-hidden bg-black/80">
+                                        <ReactPlayer
+                                            playing
+                                            height="300px"
+                                            width="100%"
+                                            url={stream}
+                                            className="aspect-video"
+                                        />
+                                        <div className="absolute bottom-2 left-2 bg-black/50 backdrop-blur-sm text-white text-xs py-1 px-2 rounded-md">
+                                            Participant {index + 1}
+                                        </div>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </div>
+                )}
+
+                {myStream && (
+                    <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2">
+                        <div className="bg-white/10 backdrop-blur-md rounded-full shadow-lg p-4 flex items-center space-x-4 border border-white/20">
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={toggleAudio}
+                                className={`${!isAudioEnabled ? "bg-red-500/20 text-red-300" : "bg-white/10"} border-white/20 hover:bg-white/20 transition-all duration-300`}
+                            >
+                                {isAudioEnabled ? (
+                                    <Mic className="h-4 w-4" />
+                                ) : (
+                                    <MicOff className="h-4 w-4" />
+                                )}
+                            </Button>
+                            
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={toggleVideo}
+                                className={`${!isVideoEnabled ? "bg-red-500/20 text-red-300" : "bg-white/10"} border-white/20 hover:bg-white/20 transition-all duration-300`}
+                            >
+                                {isVideoEnabled ? (
+                                    <VideoIcon className="h-4 w-4" />
+                                ) : (
+                                    <VideoOff className="h-4 w-4" />
+                                )}
+                            </Button>
+                            
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={toggleScreenShare}
+                                className={`${isScreenSharing ? "bg-indigo-500/20 text-indigo-300" : "bg-white/10"} border-white/20 hover:bg-white/20 transition-all duration-300`}
+                            >
+                                {isScreenSharing ? (
+                                    <MonitorCheck className="h-4 w-4" />
+                                ) : (
+                                    <Monitor className="h-4 w-4" />
+                                )}
+                            </Button>
+                            
+                            {remoteSocketId && !remoteStream && (
+                                <Button
+                                    onClick={handleCallUser}
+                                    className="bg-gradient-to-r from-green-500 to-emerald-600 hover:shadow-lg transition-all duration-300"
+                                >
+                                    <Phone className="mr-2 h-4 w-4" />
+                                    Start Call
+                                </Button>
+                            )}
+                            
+                            <Button
+                                variant="destructive"
+                                onClick={handleLeaveRoom}
+                                className="bg-gradient-to-r from-red-500 to-rose-600 hover:shadow-lg transition-all duration-300"
+                            >
+                                <PhoneOff className="mr-2 h-4 w-4" />
+                                End Call
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+export default RoomPage;
