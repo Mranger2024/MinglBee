@@ -7,8 +7,6 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useSocket } from '@/context/SocketProvider';
-import { useSubscription } from '@/context/SubscriptionProvider';
-import { SubscriptionGuard, InlineSubscriptionPrompt } from '@/components/ui/subscription-guard';
 import {
     Users,
     Plus,
@@ -20,10 +18,7 @@ import {
     Clock,
     Globe,
     Copy,
-    Check,
-    Crown,
-    Star,
-    AlertCircle
+    Check
 } from "lucide-react";
 
 interface ActiveRoom {
@@ -35,10 +30,9 @@ interface ActiveRoom {
     isPublic: boolean;
 }
 
-const EnhancedGroupLobbyPage = () => {
+const GroupLobbyPage = () => {
     const router = useRouter();
     const socket = useSocket();
-    const { hasFeatureAccess, subscriptionStatus, setShowUpgradeModal } = useSubscription();
     
     const [roomName, setRoomName] = useState('');
     const [roomId, setRoomId] = useState('');
@@ -53,13 +47,8 @@ const EnhancedGroupLobbyPage = () => {
         return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
     };
 
-    // Create new room (requires subscription)
+    // Create new room
     const createRoom = async () => {
-        if (!hasFeatureAccess('group_chat')) {
-            setShowUpgradeModal(true);
-            return;
-        }
-
         if (!roomName.trim()) {
             setError('Please enter a room name');
             return;
@@ -76,7 +65,7 @@ const EnhancedGroupLobbyPage = () => {
                 socket.emit('create-group-room', {
                     roomId: newRoomId,
                     roomName: roomName.trim(),
-                    maxParticipants: subscriptionStatus.plan?.id === 'pro_monthly' ? 20 : 12,
+                    maxParticipants: 12,
                     isPublic: true
                 });
 
@@ -93,13 +82,8 @@ const EnhancedGroupLobbyPage = () => {
         }
     };
 
-    // Join existing room (requires subscription)
+    // Join existing room
     const joinRoom = async () => {
-        if (!hasFeatureAccess('group_chat')) {
-            setShowUpgradeModal(true);
-            return;
-        }
-
         if (!roomId.trim()) {
             setError('Please enter a room ID');
             return;
@@ -147,267 +131,227 @@ const EnhancedGroupLobbyPage = () => {
         }
     };
 
+    // Fetch active rooms
+    useEffect(() => {
+        if (socket) {
+            socket.emit('get-active-rooms');
+            
+            socket.on('active-rooms', (rooms: ActiveRoom[]) => {
+                setActiveRooms(rooms);
+            });
+
+            return () => {
+                socket.off('active-rooms');
+            };
+        }
+    }, [socket]);
+
     return (
-        <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 dark:from-gray-900 dark:via-blue-950 dark:to-purple-950">
+        <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50">
             <div className="container mx-auto px-4 py-8">
                 {/* Header */}
-                <div className="text-center mb-8">
-                    <div className="flex items-center justify-center gap-3 mb-4">
-                        <div className="h-12 w-12 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg">
-                            <Users className="h-6 w-6 text-white" />
+                <div className="text-center mb-12">
+                    <div className="flex items-center justify-center mb-4">
+                        <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-full p-3">
+                            <Users className="h-8 w-8 text-white" />
                         </div>
-                        <h1 className="text-4xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-                            Group Video Chat
-                        </h1>
-                        {subscriptionStatus.isActive && (
-                            <Crown className="h-6 w-6 text-yellow-500" />
-                        )}
                     </div>
-                    <p className="text-muted-foreground text-lg">
-                        Create or join group video calls with multiple participants
+                    <h1 className="text-4xl font-bold text-gray-900 mb-4">Group Video Chat</h1>
+                    <p className="text-xl text-gray-600 max-w-2xl mx-auto">
+                        Connect with multiple people in high-quality video conferences. 
+                        Create your own room or join an existing one.
                     </p>
-                    {!hasFeatureAccess('group_chat') && (
-                        <div className="mt-4">
-                            <InlineSubscriptionPrompt feature="group_chat" />
-                        </div>
-                    )}
                 </div>
 
                 {/* Error Alert */}
                 {error && (
-                    <Alert className="mb-6 max-w-2xl mx-auto border-red-200 bg-red-50">
-                        <AlertCircle className="h-4 w-4" />
-                        <AlertDescription className="text-red-800">
-                            {error}
-                        </AlertDescription>
-                    </Alert>
+                    <div className="max-w-2xl mx-auto mb-8">
+                        <Alert className="bg-red-50 border-red-200">
+                            <AlertDescription className="text-red-800">
+                                {error}
+                            </AlertDescription>
+                        </Alert>
+                    </div>
                 )}
 
-                {/* Main Content */}
-                <div className="max-w-4xl mx-auto">
-                    <div className="grid md:grid-cols-2 gap-8 mb-12">
-                        {/* Create Room */}
-                        <SubscriptionGuard 
-                            feature="group_chat"
-                            fallback={
-                                <Card className="glass-card backdrop-blur-md border-2 border-dashed border-gray-300">
-                                    <CardHeader className="text-center">
-                                        <div className="h-12 w-12 rounded-full bg-gray-200 flex items-center justify-center mx-auto mb-4">
-                                            <Plus className="h-6 w-6 text-gray-400" />
-                                        </div>
-                                        <CardTitle className="text-gray-500">Create Room</CardTitle>
-                                        <CardDescription>Premium feature</CardDescription>
-                                    </CardHeader>
-                                    <CardContent className="text-center">
-                                        <Button 
-                                            onClick={() => setShowUpgradeModal(true)}
-                                            className="bg-gradient-to-r from-yellow-500 to-orange-600"
-                                        >
-                                            <Crown className="h-4 w-4 mr-2" />
-                                            Upgrade to Create Rooms
-                                        </Button>
-                                    </CardContent>
-                                </Card>
-                            }
-                        >
-                            <Card className="glass-card backdrop-blur-md border-0 shadow-xl">
-                                <CardHeader>
-                                    <div className="flex items-center gap-2">
-                                        <div className="h-10 w-10 rounded-full bg-gradient-to-r from-green-500 to-teal-600 flex items-center justify-center">
-                                            <Plus className="h-5 w-5 text-white" />
-                                        </div>
-                                        <div>
-                                            <CardTitle>Create New Room</CardTitle>
-                                            <CardDescription>Start a new group video call</CardDescription>
-                                        </div>
-                                    </div>
-                                </CardHeader>
-                                <CardContent className="space-y-4">
-                                    <div>
-                                        <Input
-                                            placeholder="Enter room name"
-                                            value={roomName}
-                                            onChange={(e) => setRoomName(e.target.value)}
-                                            className="bg-white/50 backdrop-blur-sm border-gray-200"
-                                        />
-                                    </div>
-                                    <Button
-                                        onClick={createRoom}
-                                        disabled={isCreating || !roomName.trim()}
-                                        className="w-full bg-gradient-to-r from-green-500 to-teal-600 hover:from-green-600 hover:to-teal-700"
-                                    >
-                                        {isCreating ? (
-                                            <div className="flex items-center gap-2">
-                                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                                Creating...
-                                            </div>
-                                        ) : (
-                                            <>
-                                                <Plus className="mr-2 h-4 w-4" />
-                                                Create Room
-                                            </>
-                                        )}
-                                    </Button>
-                                    {subscriptionStatus.plan?.id === 'pro_monthly' && (
-                                        <div className="text-xs text-center text-muted-foreground">
-                                            <Star className="h-3 w-3 inline mr-1" />
-                                            Pro: Up to 20 participants
-                                        </div>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        </SubscriptionGuard>
-
-                        {/* Join Room */}
-                        <SubscriptionGuard 
-                            feature="group_chat"
-                            fallback={
-                                <Card className="glass-card backdrop-blur-md border-2 border-dashed border-gray-300">
-                                    <CardHeader className="text-center">
-                                        <div className="h-12 w-12 rounded-full bg-gray-200 flex items-center justify-center mx-auto mb-4">
-                                            <ArrowRight className="h-6 w-6 text-gray-400" />
-                                        </div>
-                                        <CardTitle className="text-gray-500">Join Room</CardTitle>
-                                        <CardDescription>Premium feature</CardDescription>
-                                    </CardHeader>
-                                    <CardContent className="text-center">
-                                        <Button 
-                                            onClick={() => setShowUpgradeModal(true)}
-                                            className="bg-gradient-to-r from-yellow-500 to-orange-600"
-                                        >
-                                            <Crown className="h-4 w-4 mr-2" />
-                                            Upgrade to Join Rooms
-                                        </Button>
-                                    </CardContent>
-                                </Card>
-                            }
-                        >
-                            <Card className="glass-card backdrop-blur-md border-0 shadow-xl">
-                                <CardHeader>
-                                    <div className="flex items-center gap-2">
-                                        <div className="h-10 w-10 rounded-full bg-gradient-to-r from-blue-500 to-indigo-600 flex items-center justify-center">
-                                            <ArrowRight className="h-5 w-5 text-white" />
-                                        </div>
-                                        <div>
-                                            <CardTitle>Join Existing Room</CardTitle>
-                                            <CardDescription>Enter a room ID to join</CardDescription>
-                                        </div>
-                                    </div>
-                                </CardHeader>
-                                <CardContent className="space-y-4">
-                                    <div>
-                                        <Input
-                                            placeholder="Enter room ID"
-                                            value={roomId}
-                                            onChange={(e) => setRoomId(e.target.value)}
-                                            className="bg-white/50 backdrop-blur-sm border-gray-200"
-                                        />
-                                    </div>
-                                    <Button
-                                        onClick={joinRoom}
-                                        disabled={isJoining || !roomId.trim()}
-                                        className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700"
-                                    >
-                                        {isJoining ? (
-                                            <div className="flex items-center gap-2">
-                                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                                Joining...
-                                            </div>
-                                        ) : (
-                                            <>
-                                                <ArrowRight className="mr-2 h-4 w-4" />
-                                                Join Room
-                                            </>
-                                        )}
-                                    </Button>
-                                </CardContent>
-                            </Card>
-                        </SubscriptionGuard>
-                    </div>
-
-                    {/* Active Rooms */}
-                    {hasFeatureAccess('group_chat') && activeRooms.length > 0 && (
-                        <div className="mb-12">
-                            <h2 className="text-2xl font-bold text-gray-900 text-center mb-6">Active Rooms</h2>
-                            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {activeRooms.map((room) => (
-                                    <Card key={room.id} className="glass-card backdrop-blur-md border-0 shadow-lg hover:shadow-xl transition-shadow">
-                                        <CardHeader className="pb-2">
-                                            <div className="flex items-center justify-between">
-                                                <CardTitle className="text-lg truncate">{room.name}</CardTitle>
-                                                {room.isPublic && <Globe className="h-4 w-4 text-green-500" />}
-                                            </div>
-                                            <CardDescription className="flex items-center gap-4 text-sm">
-                                                <span className="flex items-center gap-1">
-                                                    <Users className="h-3 w-3" />
-                                                    {room.participantCount}/{room.maxParticipants}
-                                                </span>
-                                                <span className="flex items-center gap-1">
-                                                    <Clock className="h-3 w-3" />
-                                                    {new Date(room.createdAt).toLocaleTimeString()}
-                                                </span>
-                                            </CardDescription>
-                                        </CardHeader>
-                                        <CardContent className="pt-0">
-                                            <div className="flex space-x-2">
-                                                <Button
-                                                    onClick={() => router.push(`/group/${room.id}`)}
-                                                    disabled={room.participantCount >= room.maxParticipants}
-                                                    className="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700"
-                                                    size="sm"
-                                                >
-                                                    <ArrowRight className="h-3 w-3 mr-1" />
-                                                    Join
-                                                </Button>
-                                                <Button
-                                                    onClick={() => copyRoomId(room.id)}
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="border-gray-200 hover:bg-gray-50"
-                                                >
-                                                    {copiedRoomId === room.id ? (
-                                                        <Check className="h-3 w-3" />
-                                                    ) : (
-                                                        <Copy className="h-3 w-3" />
-                                                    )}
-                                                </Button>
-                                            </div>
-                                        </CardContent>
-                                    </Card>
-                                ))}
+                {/* Main Actions */}
+                <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto mb-12">
+                    {/* Create Room */}
+                    <Card className="glass-card backdrop-blur-sm border-white/20 shadow-xl">
+                        <CardHeader>
+                            <CardTitle className="flex items-center space-x-2">
+                                <Plus className="h-5 w-5 text-indigo-600" />
+                                <span>Create New Room</span>
+                            </CardTitle>
+                            <CardDescription>
+                                Start a new group video chat and invite others to join
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-2">
+                                    Room Name
+                                </label>
+                                <Input
+                                    type="text"
+                                    placeholder="Enter room name..."
+                                    value={roomName}
+                                    onChange={(e) => setRoomName(e.target.value)}
+                                    onKeyPress={(e) => e.key === 'Enter' && createRoom()}
+                                    className="w-full"
+                                />
                             </div>
+                            <Button
+                                onClick={createRoom}
+                                disabled={isCreating || !roomName.trim()}
+                                className="w-full bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700"
+                            >
+                                {isCreating ? (
+                                    <div className="flex items-center space-x-2">
+                                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                                        <span>Creating...</span>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center space-x-2">
+                                        <Plus className="h-4 w-4" />
+                                        <span>Create Room</span>
+                                    </div>
+                                )}
+                            </Button>
+                        </CardContent>
+                    </Card>
+
+                    {/* Join Room */}
+                    <Card className="glass-card backdrop-blur-sm border-white/20 shadow-xl">
+                        <CardHeader>
+                            <CardTitle className="flex items-center space-x-2">
+                                <ArrowRight className="h-5 w-5 text-purple-600" />
+                                <span>Join Existing Room</span>
+                            </CardTitle>
+                            <CardDescription>
+                                Enter a room ID to join an ongoing group chat
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-2">
+                                    Room ID
+                                </label>
+                                <Input
+                                    type="text"
+                                    placeholder="Enter room ID..."
+                                    value={roomId}
+                                    onChange={(e) => setRoomId(e.target.value)}
+                                    onKeyPress={(e) => e.key === 'Enter' && joinRoom()}
+                                    className="w-full"
+                                />
+                            </div>
+                            <Button
+                                onClick={joinRoom}
+                                disabled={isJoining || !roomId.trim()}
+                                variant="outline"
+                                className="w-full border-purple-200 hover:bg-purple-50"
+                            >
+                                {isJoining ? (
+                                    <div className="flex items-center space-x-2">
+                                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-600"></div>
+                                        <span>Joining...</span>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center space-x-2">
+                                        <ArrowRight className="h-4 w-4" />
+                                        <span>Join Room</span>
+                                    </div>
+                                )}
+                            </Button>
+                        </CardContent>
+                    </Card>
+                </div>
+
+                {/* Active Rooms */}
+                {activeRooms.length > 0 && (
+                    <div className="max-w-6xl mx-auto">
+                        <h2 className="text-2xl font-bold text-gray-900 mb-6">Active Rooms</h2>
+                        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {activeRooms.map((room) => (
+                                <Card key={room.id} className="glass-card backdrop-blur-sm border-white/20 shadow-lg hover:shadow-xl transition-shadow">
+                                    <CardHeader className="pb-3">
+                                        <div className="flex items-center justify-between">
+                                            <CardTitle className="text-lg truncate">{room.name}</CardTitle>
+                                            {room.isPublic ? (
+                                                <Globe className="h-4 w-4 text-green-500" />
+                                            ) : (
+                                                <Shield className="h-4 w-4 text-gray-500" />
+                                            )}
+                                        </div>
+                                        <CardDescription className="flex items-center space-x-4 text-sm">
+                                            <span className="flex items-center space-x-1">
+                                                <Users className="h-3 w-3" />
+                                                <span>{room.participantCount}/{room.maxParticipants}</span>
+                                            </span>
+                                            <span className="flex items-center space-x-1">
+                                                <Clock className="h-3 w-3" />
+                                                <span>{new Date(room.createdAt).toLocaleTimeString()}</span>
+                                            </span>
+                                        </CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="pt-0">
+                                        <div className="flex space-x-2">
+                                            <Button
+                                                onClick={() => router.push(`/group/${room.id}`)}
+                                                disabled={room.participantCount >= room.maxParticipants}
+                                                className="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700"
+                                                size="sm"
+                                            >
+                                                <ArrowRight className="h-3 w-3 mr-1" />
+                                                Join
+                                            </Button>
+                                            <Button
+                                                onClick={() => copyRoomId(room.id)}
+                                                variant="outline"
+                                                size="sm"
+                                                className="border-gray-200 hover:bg-gray-50"
+                                            >
+                                                {copiedRoomId === room.id ? (
+                                                    <Check className="h-3 w-3" />
+                                                ) : (
+                                                    <Copy className="h-3 w-3" />
+                                                )}
+                                            </Button>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            ))}
                         </div>
-                    )}
+                    </div>
+                )}
 
-                    {/* Features */}
-                    <div className="max-w-4xl mx-auto mt-16">
-                        <h2 className="text-2xl font-bold text-gray-900 text-center mb-8">Features</h2>
-                        <div className="grid md:grid-cols-3 gap-8">
-                            <div className="text-center">
-                                <div className="bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full p-3 w-12 h-12 mx-auto mb-4">
-                                    <Video className="h-6 w-6 text-white" />
-                                </div>
-                                <h3 className="text-lg font-semibold text-gray-900 mb-2">HD Video Calls</h3>
-                                <p className="text-gray-600">
-                                    Crystal clear video quality with up to {subscriptionStatus.plan?.id === 'pro_monthly' ? '20' : '12'} participants
-                                </p>
+                {/* Features */}
+                <div className="max-w-4xl mx-auto mt-16">
+                    <h2 className="text-2xl font-bold text-gray-900 text-center mb-8">Features</h2>
+                    <div className="grid md:grid-cols-3 gap-8">
+                        <div className="text-center">
+                            <div className="bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full p-3 w-12 h-12 mx-auto mb-4">
+                                <Video className="h-6 w-6 text-white" />
                             </div>
-                            
-                            <div className="text-center">
-                                <div className="bg-gradient-to-r from-purple-500 to-pink-600 rounded-full p-3 w-12 h-12 mx-auto mb-4">
-                                    <MessageSquare className="h-6 w-6 text-white" />
-                                </div>
-                                <h3 className="text-lg font-semibold text-gray-900 mb-2">Group Chat</h3>
-                                <p className="text-gray-600">Real-time messaging with all participants</p>
+                            <h3 className="text-lg font-semibold text-gray-900 mb-2">HD Video Calls</h3>
+                            <p className="text-gray-600">Crystal clear video quality with up to 12 participants</p>
+                        </div>
+                        
+                        <div className="text-center">
+                            <div className="bg-gradient-to-r from-purple-500 to-pink-600 rounded-full p-3 w-12 h-12 mx-auto mb-4">
+                                <MessageSquare className="h-6 w-6 text-white" />
                             </div>
-                            
-                            <div className="text-center">
-                                <div className="bg-gradient-to-r from-green-500 to-teal-600 rounded-full p-3 w-12 h-12 mx-auto mb-4">
-                                    <Monitor className="h-6 w-6 text-white" />
-                                </div>
-                                <h3 className="text-lg font-semibold text-gray-900 mb-2">Screen Sharing</h3>
-                                <p className="text-gray-600">Share your screen with all participants</p>
+                            <h3 className="text-lg font-semibold text-gray-900 mb-2">Group Chat</h3>
+                            <p className="text-gray-600">Real-time messaging with all participants</p>
+                        </div>
+                        
+                        <div className="text-center">
+                            <div className="bg-gradient-to-r from-green-500 to-teal-600 rounded-full p-3 w-12 h-12 mx-auto mb-4">
+                                <Monitor className="h-6 w-6 text-white" />
                             </div>
+                            <h3 className="text-lg font-semibold text-gray-900 mb-2">Screen Sharing</h3>
+                            <p className="text-gray-600">Share your screen with all participants</p>
                         </div>
                     </div>
                 </div>
@@ -416,4 +360,4 @@ const EnhancedGroupLobbyPage = () => {
     );
 };
 
-export default EnhancedGroupLobbyPage;
+export default GroupLobbyPage;

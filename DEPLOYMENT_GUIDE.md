@@ -1,6 +1,6 @@
-# VideoMeet Deployment Guide - Hostinger VPS
+# MinglBee Deployment Guide - Hostinger VPS
 
-This guide provides step-by-step instructions for deploying the VideoMeet application to a Hostinger VPS with the domain nextmeet.chat.
+This guide provides step-by-step instructions for deploying the MinglBee application to a Hostinger VPS with the domain nextmeet.chat.
 
 ## Prerequisites
 
@@ -145,8 +145,8 @@ Follow the prompts to complete the SSL setup.
 ```bash
 mkdir -p /var/www
 cd /var/www
-git clone YOUR_REPOSITORY_URL videomeet
-cd videomeet
+git clone YOUR_REPOSITORY_URL MinglBee
+cd MinglBee
 ```
 
 ### 4.2 Install Dependencies
@@ -169,8 +169,8 @@ NEXT_PUBLIC_SOCKET_URL=https://socket.nextmeet.chat
 NEXT_PUBLIC_PAYMENT_API_URL=https://payments.nextmeet.chat
 
 # Cashfree Configuration
-CASHFREE_CLIENT_ID=your_production_client_id
-CASHFREE_CLIENT_SECRET=your_production_client_secret
+CASHFREE_CLIENT_ID=96871202b6a6f4d85b9d86d467217869
+CASHFREE_CLIENT_SECRET=cfsk_ma_prod_6eec1eba40a79595a7ee3b1891aa0f50_9b9fd250
 EOL
 ```
 
@@ -179,8 +179,8 @@ Create `.env` for the subscription server:
 ```bash
 cat > server/.env << EOL
 # Cashfree Configuration
-CASHFREE_CLIENT_ID=your_production_client_id
-CASHFREE_CLIENT_SECRET=your_production_client_secret
+CASHFREE_CLIENT_ID=96871202b6a6f4d85b9d86d467217869
+CASHFREE_CLIENT_SECRET=cfsk_ma_prod_6eec1eba40a79595a7ee3b1891aa0f50_9b9fd250
 
 # Server Configuration
 PORT=8001
@@ -197,13 +197,13 @@ npm run build
 
 ```bash
 # Start Next.js app
-pm2 start npm --name "videomeet-nextjs" -- start
+pm2 start npm --name "MinglBee-nextjs" -- start
 
 # Start Socket.IO server
-pm2 start server/server.js --name "videomeet-socket"
+pm2 start server/server.js --name "MinglBee-socket"
 
 # Start Subscription server
-pm2 start server/subscription-server.js --name "videomeet-subscription"
+pm2 start server/subscription-server.js --name "MinglBee-subscription"
 
 # Save PM2 configuration
 pm2 save
@@ -218,15 +218,15 @@ pm2 startup
 
 ```bash
 pm2 status
-pm2 logs videomeet-nextjs
-pm2 logs videomeet-socket
-pm2 logs videomeet-subscription
+pm2 logs MinglBee-nextjs
+pm2 logs MinglBee-socket
+pm2 logs MinglBee-subscription
 ```
 
 ### 5.2 Update the Application
 
 ```bash
-cd /var/www/videomeet
+cd /var/www/MinglBee
 git pull
 npm install
 npm run build
@@ -292,6 +292,6 @@ certbot renew --dry-run
    Check Certbot logs: `/var/log/letsencrypt/`
 
 4. **Payment Processing Errors**:
-   Check subscription server logs: `pm2 logs videomeet-subscription`
+   Check subscription server logs: `pm2 logs MinglBee-subscription`
 
 For additional help, refer to the documentation or contact support.

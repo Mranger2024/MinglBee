@@ -1,8 +1,7 @@
 const { Server } = require('socket.io');
 const requestIp = require('request-ip');
-const crypto = require('crypto');
 
-const io = new Server(8000, {
+const io = new Server(3001, {
     cors: {
         origin: '*',
         methods: ['GET', 'POST']
@@ -11,12 +10,6 @@ const io = new Server(8000, {
 
 // Store waiting users for random chat
 const waitingUsers = new Set();
-
-// Store waiting users for anonymous voice chat (audio only)
-const waitingVoiceUsers = new Set();
-
-// Map to store active voice chat rooms and their participants
-const voiceChatRooms = new Map(); // Map<roomId, { participants: Map<socketId, { joinedAt }> }>
 
 // Store active group rooms
 const groupRooms = new Map(); // Map<roomId, {name, participants: Map<socketId, {name, avatar}>}>
@@ -85,11 +78,6 @@ function isVPN(ip) {
     // This is a placeholder. In a real implementation, you would use a service
     // like IPHub, IPQualityScore, or similar to detect VPNs, proxies, etc.
     return false;
-}
-
-// Generate a random anonymous ID for voice chat users
-function generateAnonymousId() {
-  return crypto.randomBytes(4).toString('hex');
 }
 
 io.on("connection", (socket) => {
@@ -420,103 +408,15 @@ io.on("connection", (socket) => {
     socket.emit("active-group-rooms", { rooms: activeRooms });
   });
 
-  // Anonymous voice chat functions
-  socket.on("join-voice-chat", () => {
-    console.log('User joined anonymous voice chat pool', socket.id);
-    
-    // Remove user from voice waiting list if they're already there
-    waitingVoiceUsers.delete(socket.id);
-    
-    // Generate anonymous ID
-    const anonymousId = generateAnonymousId();
-    socket.data.anonymousId = anonymousId;
-    
-    if (waitingVoiceUsers.size > 0) {
-      // Match with a waiting user
-      const partnerId = waitingVoiceUsers.values().next().value;
-      waitingVoiceUsers.delete(partnerId);
-      
-      // Create a unique room ID for the voice chat
-      const roomId = `voice-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-      
-      // Create room tracking
-      voiceChatRooms.set(roomId, {
-        createdAt: new Date(),
-        participants: new Map([
-          [socket.id, { joinedAt: new Date() }],
-          [partnerId, { joinedAt: new Date() }]
-        ])
-      });
-      
-      // Store room ID in socket data
-      socket.data.voiceRoomId = roomId;
-      io.sockets.sockets.get(partnerId).data.voiceRoomId = roomId;
-      
-      // Join the room
-      socket.join(roomId);
-      io.sockets.sockets.get(partnerId).join(roomId);
-      
-      // Get partner anonymous ID
-      const partnerAnonymousId = io.sockets.sockets.get(partnerId).data.anonymousId || generateAnonymousId();
-      
-      // Notify both users of the match
-      socket.emit("voice-match-found", { 
-        partnerId, 
-        roomId,
-        partnerAnonymousId
-      });
-      
-      io.to(partnerId).emit("voice-match-found", { 
-        partnerId: socket.id, 
-        roomId,
-        partnerAnonymousId: anonymousId
-      });
-      
-      console.log(`Matched voice chat users: ${socket.id} and ${partnerId} in room ${roomId}`);
-    } else {
-      // Add to waiting list
-      waitingVoiceUsers.add(socket.id);
-      socket.emit("waiting-for-voice-match");
-    }
-  });
-  
-  socket.on("leave-voice-chat", () => {
-    const roomId = socket.data.voiceRoomId;
-    if (roomId) {
-      handleVoiceChatLeave(socket, roomId);
-    }
-  });
-  
-  socket.on("skip-voice-chat", () => {
-    const roomId = socket.data.voiceRoomId;
-    if (roomId) {
-      // Notify other participant
-      socket.to(roomId).emit("voice-chat-ended", { reason: "skipped" });
-      
-      // Handle leave for current user
-      handleVoiceChatLeave(socket, roomId);
-      
-      // Automatically join new chat
-      socket.emit("can-rejoin-voice");
-    }
-  });
-
   socket.on("disconnect", () => {
     console.log('User disconnected:', socket.id);
-    // Remove from waiting lists if they were waiting
+    // Remove from waiting list if they were waiting
     waitingUsers.delete(socket.id);
-    waitingVoiceUsers.delete(socket.id);
     
     // Handle group room leave if they were in one
     const roomId = socket.data.groupRoomId;
     if (roomId) {
       handleGroupRoomLeave(socket, roomId);
-    }
-    
-    // Handle voice chat room leave if they were in one
-    const voiceRoomId = socket.data.voiceRoomId;
-    if (voiceRoomId) {
-      handleVoiceChatLeave(socket, voiceRoomId);
     }
     
     // Notify partner if they exist (for random chat)
@@ -577,30 +477,5 @@ function handleGroupRoomLeave(socket, roomId) {
   
   // Clear room data from socket
   socket.data.groupRoomId = null;
-}
-
-// Helper function to handle a user leaving a voice chat room
-function handleVoiceChatLeave(socket, roomId) {
-  const room = voiceChatRooms.get(roomId);
-  if (!room) return;
-  
-  // Remove participant from room
-  room.participants.delete(socket.id);
-  
-  // Notify others that this participant left
-  socket.to(roomId).emit("voice-chat-ended", { reason: "left" });
-  
-  // Leave the socket.io room
-  socket.leave(roomId);
-  
-  // Clean up empty rooms immediately
-  if (room.participants.size === 0) {
-    voiceChatRooms.delete(roomId);
-    console.log(`Removed empty voice chat room ${roomId}`);
-  }
-  
-  // Clear room data from socket
-  socket.data.voiceRoomId = null;
-  socket.data.anonymousId = null;
 }
 

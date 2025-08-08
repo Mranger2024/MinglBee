@@ -18,7 +18,18 @@ export const useSocket = (): Socket => {
 };
 
 export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
-  const socket = useMemo(() => io("localhost:8000"), []);
+  const socket = useMemo(() => {
+    // Use environment variable if available, otherwise fallback to localhost for development
+    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:3001";
+    console.log(`Connecting to socket server at: ${socketUrl}`);
+    
+    return io(socketUrl, {
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: 5,
+      reconnectionDelay: 1000
+    });
+  }, []);
 
   return (
     <SocketContext.Provider value={socket}>
